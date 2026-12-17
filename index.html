@@ -96,7 +96,8 @@
     <p class="note">
       申请：打开 <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> → 登录 Google 账号 → 同意条款 → Create API key，复制粘贴到上面。<b>免费、无需信用卡。</b><br>
       <b>注意：中国大陆、中国香港、中国澳门地区的账号不支持</b>，需使用其他地区的 Google 账号。免费层有速率限制，日常聊天够用。<br>
-      Key 只保存在这台设备的浏览器里，不上传。翻译时语音会发送给 Google 处理。
+      Key 只保存在这台设备的浏览器里，不上传。翻译时语音会发送给 Google 处理。<br>
+      遇到「high demand / 繁忙」提示不用管，应用会自动切换轻量模型重试；如果持续失败，手动把模型换成 <b>gemini-3.5-flash-lite</b> 最稳。
     </p>
     <div class="row" style="margin-top:12px">
       <button class="btn" onclick="toggleTextMode()">切换文字模式</button>
@@ -183,6 +184,35 @@ function blobToBase64(blob){
   });
 }
 
+// 主模型过载时自动降级的备用模型链
+const FALLBACK_MODELS=['gemini-3.5-flash-lite','gemini-flash-lite-latest','gemini-2.5-flash-lite'];
+const RETRYABLE=/high demand|overload|rate limit|temporarily|unavailable|too many requests|503|429/i;
+
+async function callGemini(parts,genConfig,key,preferred,onStatus){
+  const chain=[preferred,...FALLBACK_MODELS.filter(m=>m!==preferred)];
+  let lastErr='';
+  for(let i=0;i<chain.length;i++){
+    const model=chain[i];
+    if(i>0&&onStatus)onStatus('主模型繁忙，切换备用模型 '+i+'/'+chain.length+'…');
+    try{
+      const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts}],generationConfig:genConfig})
+      });
+      const data=await resp.json();
+      if(resp.ok)return data;
+      const msg=data.error?.message||('HTTP '+resp.status);
+      lastErr=msg;
+      if(!RETRYABLE.test(msg)&&resp.status!==503&&resp.status!==429)throw new Error(msg);
+    }catch(e){
+      lastErr=e.message||String(e);
+      if(!RETRYABLE.test(lastErr))throw e;
+    }
+    if(i<chain.length-1)await new Promise(r=>setTimeout(r,700));
+  }
+  throw new Error(lastErr||'所有模型均不可用');
+}
+
 async function startRecord(){
   const key=$('apiKey').value.trim()||localStorage.getItem('kh_key')||'';
   if(!key){$('settings').open=true;toast('请先填 Gemini API Key');return;}
@@ -229,16 +259,10 @@ async function translateAudio(blob){
 3) 极其重要：高棉语与中文语序差异很大（例如高棉语修饰语后置、句式倒装），必须按目标语言的自然语序重新组织句子，绝对不要逐字硬翻、不要保留源语言的语序。口语化、简短、符合当地人真实说话方式。
 只输出一个 JSON 对象，不要任何多余文字或代码块标记，格式为：
 {"from":"zh或km","original":"原文","translated":"译文"}`;
-  const body={
-    contents:[{parts:[{text:prompt},{inline_data:{mime_type:blob.type||'audio/webm',data:b64}}]}],
-    generationConfig:{temperature:0,responseMimeType:'application/json'}
-  };
   try{
-    const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-    });
-    const data=await resp.json();
-    if(!resp.ok)throw new Error(data.error?.message||('HTTP '+resp.status));
+    const data=await callGemini(
+      [{text:prompt},{inline_data:{mime_type:blob.type||'audio/webm',data:b64}}],
+      {temperature:0,responseMimeType:'application/json'},key,model,setStatus);
     let txt=data.candidates?.[0]?.content?.parts?.[0]?.text||'';
     txt=txt.replace(/```json|```/g,'').trim();
     let obj;
@@ -268,12 +292,9 @@ async function translateText(){
   setStatus('翻译中…');
   if(key){
     try{
-      const body={contents:[{parts:[{text:ORDER_PROMPT+'\n\n原文：'+q}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}};
-      const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-      });
-      const data=await resp.json();
-      if(!resp.ok)throw new Error(data.error?.message||('HTTP '+resp.status));
+      const data=await callGemini(
+        [{text:ORDER_PROMPT+'\n\n原文：'+q}],
+        {temperature:0,responseMimeType:'application/json'},key,model,setStatus);
       let txt=data.candidates?.[0]?.content?.parts?.[0]?.text||'';
       txt=txt.replace(/```json|```/g,'').trim();
       let obj;try{obj=JSON.parse(txt)}catch{obj={translated:txt}}
