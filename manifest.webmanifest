@@ -1,0 +1,12 @@
+{
+  "name": "中柬口译 · 面对面说话就翻译",
+  "short_name": "中柬口译",
+  "description": "中文与高棉语双向语音翻译，按母语语序重组，不硬翻",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
+  "icons": []
+}
