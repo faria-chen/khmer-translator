@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="中柬口译">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<title>中柬口译 · 面对面说话就翻译</title>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#1e293b; --panel2:#334155;
+    --txt:#f1f5f9; --sub:#94a3b8; --accent:#38bdf8;
+    --zh:#38bdf8; --km:#f472b6; --ok:#34d399; --err:#f87171;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%}
+  body{
+    background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex;flex-direction:column;min-height:100vh;
+    padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+    max-width:520px;margin:0 auto;
+  }
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 2px 8px}
+  h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.3px}
+  h1 .dot{color:var(--accent)}
+  .gear{background:var(--panel);border:0;color:var(--sub);width:38px;height:38px;border-radius:12px;font-size:19px;cursor:pointer}
+  .card{background:var(--panel);border-radius:18px;padding:18px;margin-bottom:14px}
+  .langrow{display:flex;gap:8px;align-items:center;justify-content:center;color:var(--sub);font-size:13px;margin-bottom:4px}
+  .pill{padding:4px 12px;border-radius:20px;font-weight:600;font-size:13px}
+  .pill.zh{background:rgba(56,189,248,.15);color:var(--zh)}
+  .pill.km{background:rgba(244,114,182,.15);color:var(--km)}
+  .arrow{opacity:.6}
+  #status{text-align:center;color:var(--sub);font-size:13px;min-height:20px;margin:6px 0}
+  .orig{font-size:14px;color:var(--sub);line-height:1.6;margin-bottom:10px;min-height:22px;word-break:break-word}
+  .trans{font-size:22px;line-height:1.5;font-weight:600;min-height:60px;word-break:break-word}
+  .trans.km{font-family:"Noto Sans Khmer",Khmer OS,"Khmer Mondulkiri",sans-serif;font-size:21px}
+  .ph{color:#475569;font-weight:400}
+  .micwrap{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:auto;margin-bottom:14px}
+  #mic{
+    width:96px;height:96px;border-radius:50%;border:0;cursor:pointer;
+    background:linear-gradient(145deg,#38bdf8,#0284c7);color:#fff;font-size:38px;
+    box-shadow:0 8px 30px rgba(56,189,248,.35);transition:.15s;display:flex;align-items:center;justify-content:center;
+  }
+  #mic:active{transform:scale(.94)}
+  #mic.rec{background:linear-gradient(145deg,#f87171,#dc2626);box-shadow:0 8px 30px rgba(248,113,113,.4);animation:pulse 1.1s infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(248,113,113,.45)}50%{box-shadow:0 0 0 18px rgba(248,113,113,0)}}
+  .hint{font-size:12px;color:var(--sub)}
+  .row{display:flex;gap:10px}
+  .btn{
+    flex:1;background:var(--panel2);border:0;color:var(--txt);border-radius:14px;
+    padding:13px;font-size:15px;font-weight:600;cursor:pointer;
+  }
+  .btn:active{opacity:.8}
+  .btn.primary{background:var(--accent);color:#082f49}
+  details{background:var(--panel);border-radius:14px;padding:0 16px;margin-bottom:14px}
+  summary{cursor:pointer;padding:14px 0;font-size:14px;color:var(--sub)}
+  details .inner{padding-bottom:14px}
+  label{display:block;font-size:12px;color:var(--sub);margin:10px 0 5px}
+  input,select,textarea{
+    width:100%;background:#0b1220;border:1px solid var(--panel2);border-radius:10px;
+    color:var(--txt);padding:11px 12px;font-size:14px;outline:none;font-family:inherit;
+  }
+  input:focus,textarea:focus,select:focus{border-color:var(--accent)}
+  textarea{resize:vertical;min-height:70px;line-height:1.5}
+  .note{font-size:11px;color:#64748b;line-height:1.6;margin-top:8px}
+  a{color:var(--accent)}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#020617;color:#fff;padding:10px 18px;border-radius:22px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:9;border:1px solid var(--panel2)}
+  .toast.show{opacity:1}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>中柬口译 <span class="dot">●</span></h1>
+  <button class="gear" onclick="document.getElementById('settings').open=true" aria-label="设置">⚙</button>
+</header>
+
+<details id="settings">
+  <summary>设置 · API Key / 模型</summary>
+  <div class="inner">
+    <label>Gemini API Key（免费申请，存本机，不上传）</label>
+    <input id="apiKey" type="password" placeholder="粘贴 AI Studio 生成的 key" autocomplete="off">
+    <label>模型（默认免费层即可）</label>
+    <select id="model">
+      <option value="gemini-flash-latest">gemini-flash-latest（推荐·自动跟随最新免费模型）</option>
+      <option value="gemini-3.8-flash">gemini-3.8-flash（当前免费主力）</option>
+      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（更快·额度更高）</option>
+      <option value="gemini-2.5-flash">gemini-2.5-flash（旧版备选）</option>
+    </select>
+    <p class="note">
+      申请：打开 <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> → 登录 Google 账号 → 同意条款 → Create API key，复制粘贴到上面。<b>免费、无需信用卡。</b><br>
+      <b>注意：中国大陆、中国香港、中国澳门地区的账号不支持</b>，需使用其他地区的 Google 账号。免费层有速率限制，日常聊天够用。<br>
+      Key 只保存在这台设备的浏览器里，不上传。翻译时语音会发送给 Google 处理。
+    </p>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" onclick="toggleTextMode()">切换文字模式</button>
+      <button class="btn primary" onclick="saveSettings()">保存</button>
+    </div>
+  </div>
+</details>
+
+<div class="card" id="voiceCard">
+  <div class="langrow">
+    <span class="pill zh" id="pillFrom">中文</span>
+    <span class="arrow">⇄</span>
+    <span class="pill km" id="pillTo">柬语</span>
+  </div>
+  <div id="status">点下面按钮说话，自动识别语言</div>
+  <div class="orig" id="orig"><span class="ph">识别出的原文会显示在这里</span></div>
+  <div class="trans" id="trans"><span class="ph">翻译结果</span></div>
+</div>
+
+<div class="card hidden" id="textCard">
+  <label style="margin-top:0">输入文字（中文或柬语，自动识别方向；填了 key 就按语序优化，没填用免费接口硬翻）</label>
+  <textarea id="textInput" placeholder="在这里输入或粘贴文字…"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" onclick="toggleTextMode()">切回语音</button>
+    <button class="btn primary" onclick="translateText()">翻译</button>
+  </div>
+  <div class="orig" id="tOrig" style="margin-top:14px"></div>
+  <div class="trans" id="tTrans"></div>
+</div>
+
+<div class="micwrap" id="micWrap">
+  <button id="mic" aria-label="按住说话">🎤</button>
+  <div class="hint" id="micHint">点一下开始说话，再点一下结束</div>
+  <div class="row" style="width:100%;margin-top:6px">
+    <button class="btn" onclick="speakLast()">🔊 重听</button>
+    <button class="btn" onclick="clearAll()">清除</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let mediaRecorder=null, chunks=[], recording=false, lastTranslated='', lastLang='';
+
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2400)}
+
+function loadSettings(){
+  $('apiKey').value=localStorage.getItem('kh_key')||'';
+  $('model').value=localStorage.getItem('kh_model')||'gemini-flash-latest';
+  voicesReady();
+}
+function saveSettings(){
+  localStorage.setItem('kh_key',$('apiKey').value.trim());
+  localStorage.setItem('kh_model',$('model').value);
+  $('settings').open=false;
+  toast('设置已保存到本机');
+}
+
+function toggleTextMode(){
+  const v=$('textCard'), m=$('voiceCard'), w=$('micWrap');
+  const toText=v.classList.contains('hidden');
+  v.classList.toggle('hidden',!toText);
+  m.classList.toggle('hidden',toText);
+  w.classList.toggle('hidden',toText);
+}
+
+function setStatus(s){$('status').textContent=s}
+function showResult(from, orig, trans){
+  $('orig').textContent=orig||'';
+  const el=$('trans'); el.textContent=trans;
+  el.className='trans'+(from==='zh'?' km':'');
+  $('pillFrom').textContent=from==='zh'?'中文':'柬语';
+  $('pillTo').textContent=from==='zh'?'柬语':'中文';
+  lastTranslated=trans; lastLang=from==='zh'?'km-KH':'zh-CN';
+}
+
+function blobToBase64(blob){
+  return new Promise((res,rej)=>{
+    const r=new FileReader();
+    r.onload=()=>res(r.result.split(',')[1]);
+    r.onerror=rej;
+    r.readAsDataURL(blob);
+  });
+}
+
+async function startRecord(){
+  const key=$('apiKey').value.trim()||localStorage.getItem('kh_key')||'';
+  if(!key){$('settings').open=true;toast('请先填 Gemini API Key');return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('此浏览器不支持录音');return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    let mime='';
+    for(const m of ['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg']){
+      if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m)){mime=m;break;}
+    }
+    mediaRecorder=new MediaRecorder(stream, mime?{mimeType:mime}:undefined);
+    chunks=[];
+    mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+    mediaRecorder.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      const cleanMime=(mime||'audio/webm').split(';')[0];
+      const blob=new Blob(chunks,{type:cleanMime});
+      translateAudio(blob);
+    };
+    mediaRecorder.start();
+    recording=true;
+    $('mic').classList.add('rec');$('mic').textContent='■';
+    $('micHint').textContent='正在听… 说完再点一下';
+    setStatus('聆听中…');
+  }catch(e){toast('麦克风权限被拒绝：'+e.name);setStatus('无法访问麦克风')}
+}
+
+function stopRecord(){
+  if(mediaRecorder&&recording){mediaRecorder.stop();recording=false;}
+  $('mic').classList.remove('rec');$('mic').textContent='🎤';
+  $('micHint').textContent='点一下开始说话，再点一下结束';
+}
+
+$('mic').addEventListener('click',()=>{recording?stopRecord():startRecord()});
+
+async function translateAudio(blob){
+  setStatus('识别并翻译中…');
+  const key=$('apiKey').value.trim()||localStorage.getItem('kh_key');
+  const model=$('model').value||'gemini-flash-latest';
+  const b64=await blobToBase64(blob);
+  const prompt=`你是一名专业的中柬（高棉语）双向口译员。请听这段语音，完成三件事：
+1) 判断说话人讲的是中文还是高棉语（柬语）。
+2) 把它翻译成另一种语言：中文→自然地道的高棉语；高棉语→自然流畅的中文。
+3) 极其重要：高棉语与中文语序差异很大（例如高棉语修饰语后置、句式倒装），必须按目标语言的自然语序重新组织句子，绝对不要逐字硬翻、不要保留源语言的语序。口语化、简短、符合当地人真实说话方式。
+只输出一个 JSON 对象，不要任何多余文字或代码块标记，格式为：
+{"from":"zh或km","original":"原文","translated":"译文"}`;
+  const body={
+    contents:[{parts:[{text:prompt},{inline_data:{mime_type:blob.type||'audio/webm',data:b64}}]}],
+    generationConfig:{temperature:0,responseMimeType:'application/json'}
+  };
+  try{
+    const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+    });
+    const data=await resp.json();
+    if(!resp.ok)throw new Error(data.error?.message||('HTTP '+resp.status));
+    let txt=data.candidates?.[0]?.content?.parts?.[0]?.text||'';
+    txt=txt.replace(/```json|```/g,'').trim();
+    let obj;
+    try{obj=JSON.parse(txt)}catch{obj={from:'?',original:'',translated:txt}}
+    const from=obj.from==='zh'||obj.from==='km'?obj.from:(/[一-龥]/.test(obj.original||'')?'km':'zh');
+    showResult(from,obj.original,obj.translated);
+    setStatus('完成');
+    speak(obj.translated,from==='zh'?'km-KH':'zh-CN');
+  }catch(e){
+    setStatus('失败：'+e.message);
+    toast('翻译失败：'+e.message);
+  }
+}
+
+function isChinese(s){return /[\u3400-\u9fff]/.test(s)}
+const ORDER_PROMPT=`你是一名专业的中柬（高棉语）双向口译员。请把输入文字翻译成另一种语言：中文→自然地道的高棉语；高棉语→自然流畅的中文。
+极其重要：高棉语与中文语序差异很大（例如高棉语修饰语后置、句式倒装），必须按目标语言的自然语序重新组织句子，绝对不要逐字硬翻、不要保留源语言的语序。口语化、简短、符合当地人真实说话方式。
+只输出一个 JSON 对象，不要任何多余文字或代码块标记，格式为：
+{"from":"zh或km","original":"原文","translated":"译文"}`;
+
+async function translateText(){
+  const q=$('textInput').value.trim();
+  if(!q){toast('先输入文字');return;}
+  const key=$('apiKey').value.trim()||localStorage.getItem('kh_key')||'';
+  const model=$('model').value||'gemini-flash-latest';
+  const from=isChinese(q)?'zh':'km';
+  setStatus('翻译中…');
+  if(key){
+    try{
+      const body={contents:[{parts:[{text:ORDER_PROMPT+'\n\n原文：'+q}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}};
+      const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+      });
+      const data=await resp.json();
+      if(!resp.ok)throw new Error(data.error?.message||('HTTP '+resp.status));
+      let txt=data.candidates?.[0]?.content?.parts?.[0]?.text||'';
+      txt=txt.replace(/```json|```/g,'').trim();
+      let obj;try{obj=JSON.parse(txt)}catch{obj={translated:txt}}
+      const t=obj.translated||'';
+      if(!t)throw new Error('无结果');
+      $('tOrig').textContent=q;$('tTrans').textContent=t;
+      $('tTrans').className='trans '+(from==='zh'?'km':'');
+      lastTranslated=t;lastLang=from==='zh'?'km-KH':'zh-CN';
+      setStatus('完成（语序已优化）');speak(t,lastLang);
+      return;
+    }catch(e){setStatus('Gemini 失败，改用免费接口：'+e.message)}
+  }
+  const pair=from==='zh'?'zh-CN|km':'km|zh-CN';
+  try{
+    const u='https://api.mymemory.translated.net/get?q='+encodeURIComponent(q)+'&langpair='+encodeURIComponent(pair);
+    const d=await (await fetch(u)).json();
+    const t=d.responseData?.translatedText||'';
+    if(!t)throw new Error(d.responseDetails||'无结果');
+    $('tOrig').textContent=q;$('tTrans').textContent=t;
+    $('tTrans').className='trans '+(from==='zh'?'km':'');
+    lastTranslated=t;lastLang=from==='zh'?'km-KH':'zh-CN';
+    setStatus('完成（免费接口·硬翻，质量有限）');
+    speak(t,lastLang);
+  }catch(e){setStatus('失败：'+e.message);toast('翻译失败')}
+}
+
+let voices=[];
+function voicesReady(){
+  if(!('speechSynthesis' in window))return;
+  voices=speechSynthesis.getVoices();
+}
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=voicesReady;voicesReady()}
+function speak(text,lang){
+  if(!text)return;
+  if(!('speechSynthesis' in window)){toast('此浏览器不支持朗读');return}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang=lang;
+  const prefix=lang.slice(0,2);
+  const v=voices.find(x=>x.lang.toLowerCase().startsWith(prefix.toLowerCase()));
+  if(v)u.voice=v;else if(lang==='km-KH')toast('本机没有高棉语语音包，只显示文字（安卓可装 Google TTS 柬语）');
+  u.rate=0.92;
+  speechSynthesis.speak(u);
+}
+function speakLast(){if(lastTranslated)speak(lastTranslated,lastLang);else toast('还没有翻译结果')}
+function clearAll(){
+  $('orig').innerHTML='<span class="ph">识别出的原文会显示在这里</span>';
+  $('trans').innerHTML='<span class="ph">翻译结果</span>';
+  $('tOrig').textContent='';$('tTrans').textContent='';
+  lastTranslated='';setStatus('点下面按钮说话，自动识别语言');
+}
+
+loadSettings();
+</script>
+</body>
+</html>
