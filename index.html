@@ -271,7 +271,6 @@ async function translateAudio(blob){
     showResult(from,obj.original,obj.translated);
     setStatus('完成');
     speak(obj.translated,from==='zh'?'km-KH':'zh-CN');
-    setStatus('完成 · 正在朗读');
   }catch(e){
     setStatus('失败：'+e.message);
     toast('翻译失败：'+e.message);
@@ -329,32 +328,57 @@ function voicesReady(){
 }
 if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=voicesReady;voicesReady()}
 
-let audioEl=null;
-function stopAudio(){if(audioEl){audioEl.pause();audioEl=null}}
-function speakCloud(text,lang){
-  // 不依赖系统语音包：Google 免费朗读端点，中文/高棉语都支持
-  stopAudio();
-  const tl=lang==='km-KH'?'km':'zh-CN';
-  // 长文本分段（端点单次约 200 字符上限），逐段播放
-  const parts=[];const re=/[。！？!?；;\n]/;let buf='';
-  for(const ch of text){buf+=ch;if(re.test(ch)&&buf.trim()){parts.push(buf.trim());buf=''}}
-  if(buf.trim())parts.push(buf.trim());
-  let i=0;
-  const playNext=()=>{
-    if(i>=parts.length){audioEl=null;return}
-    const url='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+tl+'&q='+encodeURIComponent(parts[i++]);
-    const a=new Audio(url);audioEl=a;
-    a.onended=playNext;
-    a.onerror=()=>{toast('朗读加载失败，请检查网络');audioEl=null};
-    a.play().catch(()=>{toast('无法播放朗读');audioEl=null});
-  };
-  playNext();
+let audioEl=null,audioUrl=null;
+function stopAudio(){
+  if(audioEl){audioEl.pause();audioEl=null}
+  if(audioUrl){URL.revokeObjectURL(audioUrl);audioUrl=null}
 }
+function b64ToWavUrl(b64){
+  const bin=atob(b64),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+}
+// 用 Gemini TTS 生成语音——复用同一个 key 与已能连通的 generativelanguage 域名，
+// 不依赖系统语音包，也不依赖 Google Translate 朗读端点（很多网络访问不了）。
+async function speakGemini(text,lang){
+  stopAudio();
+  const key=$('apiKey').value.trim()||localStorage.getItem('kh_key')||'';
+  if(!key){toast('朗读需要 API Key');return}
+  const langNote=lang==='km-KH'?'Read the following text aloud in Khmer (Cambodian) naturally:':'请用自然的中文朗读以下文字：';
+  const ttsModels=['gemini-2.5-flash-preview-tts','gemini-3.8-flash-lite-tts'];
+  setStatus('正在生成语音…');
+  for(const m of ttsModels){
+    try{
+      const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:langNote+text}]}],
+          generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Kore'}}}}})
+      });
+      const data=await resp.json();
+      if(!resp.ok){const msg=data.error?.message||('HTTP '+resp.status);if(RETRYABLE.test(msg)||resp.status===503||resp.status===429)continue;throw new Error(msg)}
+      const part=(data.candidates?.[0]?.content?.parts||[]).find(p=>p.inlineData?.data);
+      if(!part)throw new Error('未返回音频');
+      audioUrl=b64ToWavUrl(part.inlineData.data);
+      const a=new Audio(audioUrl);audioEl=a;
+      a.onended=()=>{setStatus('完成');audioEl=null};
+      a.onerror=()=>{toast('音频播放失败');audioEl=null};
+      await a.play();
+      setStatus('正在朗读');
+      return;
+    }catch(e){
+      if(!RETRYABLE.test(e.message||'')){setStatus('朗读失败：'+e.message);toast('朗读失败：'+e.message);return}
+    }
+  }
+  setStatus('朗读失败：语音服务繁忙');toast('语音服务繁忙，稍后再点重听');
+}
+// 系统语音可用就先用系统（零延迟），否则/失败则用 Gemini TTS
+let lastSpeakText='',lastSpeakLang='';
 function speak(text,lang){
   if(!text)return;
+  lastSpeakText=text;lastSpeakLang=lang;
   const prefix=lang.slice(0,2).toLowerCase();
   const hasVoice=('speechSynthesis' in window)&&voices.some(x=>x.lang.toLowerCase().startsWith(prefix));
-  if(!hasVoice){speakCloud(text,lang);return}  // 系统没有对应语音/不支持 → 云端朗读
+  if(!hasVoice){speakGemini(text,lang);return}
   try{
     speechSynthesis.cancel();
     const u=new SpeechSynthesisUtterance(text);
@@ -363,9 +387,12 @@ function speak(text,lang){
     if(v)u.voice=v;
     u.rate=0.92;
     speechSynthesis.speak(u);
-  }catch(e){speakCloud(text,lang)}
+  }catch(e){speakGemini(text,lang)}
 }
-function speakLast(){if(lastTranslated)speak(lastTranslated,lastLang);else toast('还没有翻译结果')}
+function speakLast(){
+  if(lastSpeakText)speak(lastSpeakText,lastSpeakLang);
+  else toast('还没有翻译结果');
+}
 function clearAll(){
   stopAudio();
   $('orig').innerHTML='<span class="ph">识别出的原文会显示在这里</span>';
