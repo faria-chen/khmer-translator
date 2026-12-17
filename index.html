@@ -271,6 +271,7 @@ async function translateAudio(blob){
     showResult(from,obj.original,obj.translated);
     setStatus('完成');
     speak(obj.translated,from==='zh'?'km-KH':'zh-CN');
+    setStatus('完成 · 正在朗读');
   }catch(e){
     setStatus('失败：'+e.message);
     toast('翻译失败：'+e.message);
@@ -327,20 +328,46 @@ function voicesReady(){
   voices=speechSynthesis.getVoices();
 }
 if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=voicesReady;voicesReady()}
+
+let audioEl=null;
+function stopAudio(){if(audioEl){audioEl.pause();audioEl=null}}
+function speakCloud(text,lang){
+  // 不依赖系统语音包：Google 免费朗读端点，中文/高棉语都支持
+  stopAudio();
+  const tl=lang==='km-KH'?'km':'zh-CN';
+  // 长文本分段（端点单次约 200 字符上限），逐段播放
+  const parts=[];const re=/[。！？!?；;\n]/;let buf='';
+  for(const ch of text){buf+=ch;if(re.test(ch)&&buf.trim()){parts.push(buf.trim());buf=''}}
+  if(buf.trim())parts.push(buf.trim());
+  let i=0;
+  const playNext=()=>{
+    if(i>=parts.length){audioEl=null;return}
+    const url='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+tl+'&q='+encodeURIComponent(parts[i++]);
+    const a=new Audio(url);audioEl=a;
+    a.onended=playNext;
+    a.onerror=()=>{toast('朗读加载失败，请检查网络');audioEl=null};
+    a.play().catch(()=>{toast('无法播放朗读');audioEl=null});
+  };
+  playNext();
+}
 function speak(text,lang){
   if(!text)return;
-  if(!('speechSynthesis' in window)){toast('此浏览器不支持朗读');return}
-  speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(text);
-  u.lang=lang;
-  const prefix=lang.slice(0,2);
-  const v=voices.find(x=>x.lang.toLowerCase().startsWith(prefix.toLowerCase()));
-  if(v)u.voice=v;else if(lang==='km-KH')toast('本机没有高棉语语音包，只显示文字（安卓可装 Google TTS 柬语）');
-  u.rate=0.92;
-  speechSynthesis.speak(u);
+  const prefix=lang.slice(0,2).toLowerCase();
+  const hasVoice=('speechSynthesis' in window)&&voices.some(x=>x.lang.toLowerCase().startsWith(prefix));
+  if(!hasVoice){speakCloud(text,lang);return}  // 系统没有对应语音/不支持 → 云端朗读
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang=lang;
+    const v=voices.find(x=>x.lang.toLowerCase().startsWith(prefix));
+    if(v)u.voice=v;
+    u.rate=0.92;
+    speechSynthesis.speak(u);
+  }catch(e){speakCloud(text,lang)}
 }
 function speakLast(){if(lastTranslated)speak(lastTranslated,lastLang);else toast('还没有翻译结果')}
 function clearAll(){
+  stopAudio();
   $('orig').innerHTML='<span class="ph">识别出的原文会显示在这里</span>';
   $('trans').innerHTML='<span class="ph">翻译结果</span>';
   $('tOrig').textContent='';$('tTrans').textContent='';
